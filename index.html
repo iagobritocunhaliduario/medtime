@@ -1,0 +1,166 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Foco Medicina</title>
+<meta name="claude:search" content="Cronômetro e diário de estudos para Medicina, com modo livre e Pomodoro, checklist de objetivos, registro de questões, gráficos, heatmap e calendário. Visual minimalista claro ou escuro.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#f5f5f7;--card:#fff;--tx:#1d1d1f;--mu:#6e6e73;--ln:#d2d2d7;--ac:#0071e3;--ok:#248a3d;--no:#d70015;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--card:#1c1c1e;--tx:#f5f5f7;--mu:#98989d;--ln:#38383a;--ac:#0a84ff;--ok:#30d158;--no:#ff453a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#000;--card:#1c1c1e;--tx:#f5f5f7;--mu:#98989d;--ln:#38383a;--ac:#0a84ff;--ok:#30d158;--no:#ff453a;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px 16px 96px}h1{font-size:30px;margin:8px 0 16px;letter-spacing:-.02em}h3{margin:0 0 10px;font-size:17px}
+.c{background:var(--card);border-radius:18px;padding:16px;margin-bottom:12px}.mu{color:var(--mu);font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--ln);border-radius:12px;background:var(--card);padding:10px 12px;min-width:0}
+input,select,textarea{width:100%}button{cursor:pointer}button:disabled{opacity:.35;cursor:default}.p{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}.no{color:var(--no)}
+.r{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.r>.g{flex:1;width:0}
+.seg{display:flex;background:var(--ln);border-radius:12px;padding:2px}.seg button{flex:1;border:0;background:none;padding:7px}.seg .on{background:var(--card);font-weight:600}
+#time{font-size:clamp(58px,19vw,104px);font-weight:200;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:-.03em;line-height:1.15}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--ln);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{border:0;background:none;color:var(--mu);flex:1;max-width:140px;font-size:13px}nav .on{color:var(--ac);font-weight:600}
+.goal{display:flex;gap:6px;align-items:center;margin-top:6px}.goal input[type=checkbox]{width:22px;height:22px;flex:none}.goal span{flex:1;overflow-wrap:anywhere}.done{text-decoration:line-through;color:var(--mu)}.goal button{border:0;padding:4px 8px}
+.st{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.st b{display:block;font-size:22px}
+.bars{display:flex;align-items:flex-end;gap:4px;height:120px}.bars div{flex:1;background:var(--ac);border-radius:4px 4px 0 0;min-height:2px}
+.heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,11px);grid-auto-columns:11px;gap:3px;overflow-x:auto;direction:ltr}.heat i{border-radius:3px;background:var(--ln)}.heat i[data-l]{background:var(--ac)}.heat [data-l="1"]{opacity:.35}.heat [data-l="2"]{opacity:.65}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cal button{padding:6px 0;border:0;background:none;height:52px;line-height:1.2}.cal .has{background:color-mix(in srgb,var(--ac) 18%,transparent)}.cal .sel{outline:2px solid var(--ac)}.cal small{display:block;font-size:10px;color:var(--mu)}
+.meter{height:6px;background:var(--ln);border-radius:4px;margin:4px 0 10px}.meter i{display:block;height:100%;background:var(--ac);border-radius:4px}
+dialog{border:0;border-radius:20px;background:var(--card);color:var(--tx);width:min(420px,92vw);padding:20px}dialog::backdrop{background:#0008}
+</style></head><body><main id="app"><p class="mu">Carregando seus dados…</p></main><nav id="nav"></nav><dialog id="dlg"></dialog>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="config.js"></script>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const pad=n=>String(n).padStart(2,'0'),key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),day=k=>{const[a,b,c]=k.split('-').map(Number);return new Date(a,b-1,c,12)},add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);
+const clock=ms=>{let s=Math.floor(ms/1000);return(s>=3600?Math.floor(s/3600)+':':'')+pad(Math.floor(s/60)%60)+':'+pad(s%60)},hm=ms=>{const m=Math.floor(ms/60000);return m>=60?Math.floor(m/60)+'h'+pad(m%60):m+'min'},uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const DEF={subjects:['Anatomia','Fisiologia','Patologia','Farmacologia','Semiologia'],methods:['Teoria','Questões','Flashcards','Revisão ativa','Prática'],focus:25,short:5,long:15,every:4,goal:240,theme:'auto',demo:true};
+const blank=()=>({status:'idle',mode:'free',phase:'focus',acc:0,ph:0,seg:0,cycles:0,pauses:[],sub:'',met:'',topic:'',goals:[],u:0});
+let cfg={...DEF},months={},T=blank(),tab='study',period='day',calM=new Date(),sel=key(new Date()),col=null,ready=false,mode='',notice='';
+function save(id,data,merge){
+ if(mode==='local'){try{localStorage.fm=JSON.stringify({cfg,months,T})}catch(e){warn('Não foi possível salvar neste navegador.')}return}
+ col.doc(id).set(JSON.parse(JSON.stringify(data)),merge?{merge:true}:{}).catch(e=>warn('Falha ao salvar na nuvem ('+(e.code||'erro')+'). Exporte um backup em Ajustes.'));
+}
+function warn(m){notice=m;render()}
+const saveCfg=()=>save('config',cfg),saveT=()=>{T.u=Date.now();save('active',T)};
+let tt;const saveTsoon=()=>{T.u=Date.now();clearTimeout(tt);tt=setTimeout(saveT,900)};
+function putS(s){const m='m'+s.date.slice(0,7);(months[m]??={})[s.id]=s;save(m,{s:{[s.id]:s}},true)}
+function delS(s){const m='m'+s.date.slice(0,7);delete months[m][s.id];save(m,{s:{[s.id]:null}},true)}
+const real=()=>Object.values(months).flatMap(m=>Object.values(m)).filter(Boolean);
+let DEMO;function demo(){if(DEMO)return DEMO;DEMO=[];for(let i=1;i<60;i++){if(i%9==5)continue;const d=add(new Date(),-i),ms=(70+(i*47)%230)*60000,q=i%3?10+i%17:0;DEMO.push({id:'demo'+i,demo:1,date:key(d),start:d.getTime(),ms,mode:'free',sub:DEF.subjects[i%5],met:DEF.methods[i%5],topic:'Sessão de exemplo',goals:[{t:'Revisar os pontos principais',d:i%4>0}],pauses:i%4?[]:[{why:'Água',ms:180000}],q,ok:Math.round(q*(.55+(i%5)*.08))})}return DEMO}
+const all=()=>{const r=real();return r.length||!cfg.demo?r:demo()};
+const byDay=()=>all().reduce((o,s)=>((o[s.date]=(o[s.date]||0)+s.ms),o),{});
+// cronômetro: tudo calculado por horário real, então sobrevive a tela apagada e app fechado
+const run=(now=Date.now())=>T.status==='run'?Math.max(0,now-T.seg):0;
+const target=()=>(T.phase==='focus'?cfg.focus:T.phase==='short'?cfg.short:cfg.long)*60000;
+const phaseMs=()=>T.ph+run();
+const focusMs=()=>T.acc+(T.phase==='focus'?(T.mode==='pomo'?Math.min(run(),Math.max(0,target()-T.ph)):run()):0);
+function settle(now=Date.now()){if(T.status!=='run')return;const e=run(now);if(T.phase==='focus')T.acc+=T.mode==='pomo'?Math.min(e,Math.max(0,target()-T.ph)):e;T.ph+=e;T.seg=now}
+function beep(){try{const a=new AudioContext,o=a.createOscillator();o.connect(a.destination);o.frequency.value=660;o.start();o.stop(a.currentTime+.35)}catch(e){}}
+function tick(){
+ if(T.mode==='pomo'&&T.status==='run'&&phaseMs()>=target()){const wasF=T.phase==='focus',end=T.seg+target()-T.ph;settle();T.ph=0;
+  if(wasF){T.cycles++;T.phase=T.cycles%cfg.every?'short':'long';T.seg=end}else{T.phase='focus';T.status='ready'}
+  beep();saveT();render();return}
+ const el=$('#time');if(el)el.textContent=clock(T.mode==='pomo'?Math.max(0,target()-phaseMs()+999):focusMs());
+ const f=$('#foc');if(f)f.textContent=hm(focusMs());document.title=T.status==='run'&&el?el.textContent+' · Foco':'Foco Medicina'}
+setInterval(tick,500);
+function start(){if(T.status==='idle'){const{mode,sub,met,topic,goals}=T;T={...blank(),mode,sub:sub||cfg.subjects[0]||'',met:met||cfg.methods[0]||'',topic,goals,start:Date.now()}}T.status='run';T.seg=Date.now();saveT();render()}
+function pause(){settle();T.status='pause';T.pauseAt=Date.now();T.why='';saveT();render()}
+function resume(){const w=(T.why||'').trim();if(!w)return;T.pauses.push({why:w,at:T.pauseAt,ms:Date.now()-T.pauseAt});T.why='';start()}
+const opt=(l,v)=>(v&&!l.includes(v)?[v,...l]:l).map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+const goals=()=>T.goals.map((g,i)=>`<div class="goal"><input type="checkbox" data-g="${i}" ${g.d?'checked':''} aria-label="Concluído"><span class="${g.d?'done':''}">${esc(g.t)}</span><button data-a="up" data-i="${i}" aria-label="Subir">↑</button><button data-a="down" data-i="${i}" aria-label="Descer">↓</button><button data-a="rm" data-i="${i}" aria-label="Excluir">✕</button></div>`).join('');
+function study(){const s=T.status,idle=s==='idle',today=(byDay()[key(new Date())]||0),p=Math.min(100,today/cfg.goal/600);
+ const lab=T.mode==='pomo'?{focus:'Foco',short:'Pausa curta',long:'Pausa longa'}[T.phase]+`, ciclo ${T.cycles+(T.phase==='focus'?1:0)}`:'Estudo livre';
+ return`<div class="seg">${[['free','Estudo livre'],['pomo','Pomodoro']].map(([m,n])=>`<button data-a="mode" data-v="${m}" class="${T.mode===m?'on':''}" ${idle?'':'disabled'}>${n}</button>`).join('')}</div>
+<div class="c" style="margin-top:12px;text-align:center"><div class="mu">${lab}</div><div id="time">00:00</div>${T.mode==='pomo'&&!idle?'<div class="mu">Foco acumulado: <span id="foc"></span></div>':''}
+${s==='pause'?`<textarea id="why" rows="2" placeholder="Por que você pausou? (obrigatório)">${esc(T.why)}</textarea>`:''}
+<div class="r">${idle?'<button class="p g" data-a="start">Iniciar</button>':s==='run'?'<button class="p g" data-a="pause">Pausar</button>':s==='pause'?`<button class="p g" id="res" data-a="resume" ${(T.why||'').trim()?'':'disabled'}>Retomar</button>`:'<button class="p g" data-a="start">Começar foco</button>'}${idle?'':'<button class="g" data-a="finish">Encerrar</button>'}</div></div>
+<div class="c"><div class="r" style="margin:0"><select class="g" data-f="sub" aria-label="Matéria">${opt(cfg.subjects,T.sub)}</select><button data-a="new" data-v="subjects" aria-label="Nova matéria">＋</button></div>
+<div class="r"><select class="g" data-f="met" aria-label="Método">${opt(cfg.methods,T.met)}</select><button data-a="new" data-v="methods" aria-label="Novo método">＋</button></div>
+<div class="r"><input data-f="topic" placeholder="Tema da sessão" value="${esc(T.topic)}"></div></div>
+<div class="c"><h3>Objetivos da sessão</h3><div id="goals">${goals()}</div><div class="r"><input class="g" id="ng" placeholder="O que você quer compreender?"><button data-a="addg">Adicionar</button></div></div>
+<div class="c"><div class="mu">Hoje: ${hm(today)} de ${hm(cfg.goal*60000)}</div><div class="meter"><i style="width:${p}%"></i></div></div>`}
+function progress(){const t=day(key(new Date())),D=byDay(),goal=cfg.goal*60000;
+ let st=0,d=t;if(!(D[key(d)]>=goal))d=add(d,-1);while(D[key(d)]>=goal){st++;d=add(d,-1)}
+ const mon=add(t,-((t.getDay()+6)%7));
+ const bk=[];if(period==='day')for(let i=13;i>=0;i--){const k=key(add(t,-i));bk.push([k,k])}
+ else if(period==='week')for(let i=7;i>=0;i--)bk.push([key(add(mon,-7*i)),key(add(mon,-7*i+6))]);
+ else for(let i=11;i>=0;i--){const a=new Date(t.getFullYear(),t.getMonth()-i,1,12);bk.push([key(a),key(new Date(a.getFullYear(),a.getMonth()+1,0,12))])}
+ const A=all(),sum=(l,f)=>l.reduce((n,s)=>n+f(s),0),inb=([a,b])=>A.filter(s=>s.date>=a&&s.date<=b);
+ const v=bk.map(b=>sum(inb(b),s=>s.ms)),mx=Math.max(1,...v),cur=inb(bk.at(-1)),tot=sum(cur,s=>s.ms),q=sum(cur,s=>s.q||0),ok=sum(cur,s=>s.ok||0);
+ const dist=f=>{const o={};cur.forEach(s=>o[s[f]]=(o[s[f]]||0)+s.ms);return Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([n,x])=>`<div class="mu">${esc(n)}: ${hm(x)} (${Math.round(x/tot*100)}%)</div><div class="meter"><i style="width:${x/tot*100}%"></i></div>`).join('')||'<p class="mu">Sem sessões neste período.</p>'};
+ let heat='';for(let x=add(mon,-175);x<=t;x=add(x,1)){const m=D[key(x)]||0;heat+=`<i ${m?`data-l="${m>=goal?3:m>=goal/2?2:1}"`:''} title="${x.toLocaleDateString('pt-BR')}: ${hm(m)}"></i>`}
+ const name={day:'hoje',week:'nesta semana',month:'neste mês'}[period];
+ return`<h1>Progresso</h1><div class="seg">${[['day','Dia'],['week','Semana'],['month','Mês']].map(([k,n])=>`<button data-a="period" data-v="${k}" class="${period===k?'on':''}">${n}</button>`).join('')}</div>
+<div class="c st" style="margin-top:12px"><div><b>${hm(tot)}</b><span class="mu">${name}</span></div><div><b>${st}</b><span class="mu">dias seguidos na meta</span></div><div><b>${q?Math.round(ok/q*100)+'%':'–'}</b><span class="mu">${ok}/${q} acertos</span></div></div>
+<div class="c"><h3>Evolução</h3><div class="bars">${v.map((x,i)=>`<div style="height:${x/mx*100}%" title="${day(bk[i][0]).toLocaleDateString('pt-BR')}: ${hm(x)}"></div>`).join('')}</div><div class="r mu"><span class="g">${day(bk[0][0]).toLocaleDateString('pt-BR')}</span><span>maior: ${hm(Math.max(...v))}</span></div></div>
+<div class="c"><h3>Constância (26 semanas)</h3><div class="heat">${heat}</div></div><div class="c"><h3>Por matéria</h3>${dist('sub')}</div><div class="c"><h3>Por método</h3>${dist('met')}</div>`}
+function calendar(){const y=calM.getFullYear(),m=calM.getMonth(),D=byDay();let g='DSTQQSS'.split('').map(x=>`<span class="mu">${x}</span>`).join('')+'<span></span>'.repeat(new Date(y,m,1).getDay());
+ for(let i=1;i<=new Date(y,m+1,0).getDate();i++){const k=key(new Date(y,m,i,12));g+=`<button data-a="sel" data-v="${k}" class="${D[k]?'has':''} ${k===sel?'sel':''}">${i}<small>${D[k]?hm(D[k]):'&nbsp;'}</small></button>`}
+ const L=all().filter(s=>s.date===sel).sort((a,b)=>a.start-b.start);
+ return`<h1>Histórico</h1><div class="c"><div class="r" style="margin:0 0 8px"><button data-a="month" data-v="-1" aria-label="Mês anterior">‹</button><h3 class="g" style="text-align:center;margin:0">${calM.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})}</h3><button data-a="month" data-v="1" aria-label="Próximo mês">›</button></div><div class="cal">${g}</div></div>
+<h3>${day(sel).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</h3>`+(L.map(s=>`<div class="c"><h3>${esc(s.sub)}: ${esc(s.topic||'sem tema')}</h3><div class="mu">${new Date(s.start).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}, ${hm(s.ms)}, ${esc(s.met)}, ${s.mode==='pomo'?'Pomodoro':'Livre'}${s.demo?' (exemplo)':''}</div>
+${(s.goals||[]).map(g=>`<div>${g.d?'✓':'○'} ${esc(g.t)}</div>`).join('')}${(s.pauses||[]).map(p=>`<div class="mu">Pausa de ${hm(p.ms)}: ${esc(p.why)}</div>`).join('')}<div>${s.q?`Questões: ${+s.ok}/${+s.q} (${Math.round(s.ok/s.q*100)}%)`:'Sem questões'}</div>${s.demo?'':`<div class="r"><button class="no" data-a="del" data-v="${esc(s.id)}">Excluir sessão</button></div>`}</div>`).join('')||'<p class="mu">Nenhuma sessão neste dia.</p>')}
+function settings(){const num=(k,n)=>`<label class="r"><span class="g">${n}</span><input type="number" min="1" max="1440" style="width:90px" data-c="${k}" value="${+cfg[k]}"></label>`;
+ const list=(k,n)=>`<div class="c"><h3>${n}</h3>${cfg[k].map((x,i)=>`<div class="goal"><span>${esc(x)}</span><button data-a="ren" data-v="${k}" data-i="${i}">Renomear</button><button data-a="rml" data-v="${k}" data-i="${i}" aria-label="Excluir">✕</button></div>`).join('')}<div class="r"><button data-a="new" data-v="${k}">Adicionar</button></div></div>`;
+ return`<h1>Ajustes</h1><div class="c"><h3>Tema</h3><div class="seg">${[['auto','Automático'],['light','Claro'],['dark','Escuro']].map(([k,n])=>`<button data-a="theme" data-v="${k}" class="${cfg.theme===k?'on':''}">${n}</button>`).join('')}</div></div>
+<div class="c"><h3>Tempos (minutos)</h3>${num('focus','Foco')}${num('short','Pausa curta')}${num('long','Pausa longa')}${num('every','Ciclos até a pausa longa')}${num('goal','Meta diária')}</div>${list('subjects','Matérias')}${list('methods','Métodos')}
+<div class="c"><h3>Conta e backup</h3><p class="mu">${mode==='cloud'?'Sincronizado com a sua conta. Entre com o mesmo e-mail no celular e no computador.':'Nuvem ainda não configurada: os dados ficam só neste navegador.'}</p><div class="r"><button data-a="export">Exportar backup</button><button data-a="import">Importar backup</button><input type="file" id="file" accept=".json" hidden></div>
+<div class="r">${cfg.demo?'<button data-a="nodemo">Remover exemplos</button>':''}<button class="no" data-a="wipe">Apagar todas as sessões</button>${mode==='cloud'?'<button data-a="logout">Sair da conta</button>':''}</div></div>`}
+function render(){if(!ready)return;const r=document.documentElement;cfg.theme==='auto'?r.removeAttribute('data-theme'):r.dataset.theme=cfg.theme;
+ const a=document.activeElement,id=a&&a.id,ng=$('#ng')?.value;
+ $('#app').innerHTML=(notice?`<div class="c no">${esc(notice)}</div>`:'')+(!real().length&&cfg.demo&&tab!=='settings'?'<p class="mu">Mostrando dados de exemplo. Eles somem na sua primeira sessão salva.</p>':'')+{study,progress,calendar,settings}[tab]();
+ if(ng&&$('#ng'))$('#ng').value=ng;if(id&&$('#'+id))$('#'+id).focus();
+ $('#nav').innerHTML=[['study','Estudar'],['progress','Progresso'],['calendar','Histórico'],['settings','Ajustes']].map(([k,n])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');tick()}
+const dlg=$('#dlg');let onOk;
+function ask(title,body,ok,fn){dlg.innerHTML=`<h3>${title}</h3>${body}<p class="no" id="err"></p><div class="r"><button class="g" data-a="close">Voltar</button><button class="p g" data-a="ok">${ok}</button></div>`;onOk=fn;dlg.showModal()}
+function finish(){const end=Date.now(),paused=T.status==='pause';
+ ask('Encerrar sessão',`<p class="mu">Você fez questões neste período?</p><div class="r"><select id="did"><option value="">Escolha…</option><option value="s">Sim</option><option value="n">Não</option></select></div><div class="r"><input class="g" type="number" min="1" id="qn" placeholder="Resolvidas"><input class="g" type="number" min="0" id="qok" placeholder="Acertos"></div>${paused?`<div class="r"><input id="fw" placeholder="Motivo da pausa (obrigatório)" value="${esc(T.why)}"></div>`:''}<div class="r"><button class="no" data-a="discard">Descartar sessão</button></div>`,'Salvar',()=>{
+  const did=$('#did').value,q=did==='s'?+$('#qn').value:0,ok=did==='s'?+$('#qok').value:0,why=paused?$('#fw').value.trim():'';
+  if(!did)return'Marque se fez questões.';
+  if(did==='s'&&(!Number.isInteger(q)||q<1||$('#qok').value===''||!Number.isInteger(ok)||ok<0||ok>q))return'Informe as resolvidas e os acertos (no máximo igual às resolvidas).';
+  if(paused&&!why)return'Escreva o motivo da pausa.';
+  settle(end);if(paused)T.pauses.push({why,at:T.pauseAt,ms:end-T.pauseAt});
+  if(T.acc<1000)return'A sessão ainda não tem tempo de foco. Volte ou descarte.';
+  putS({id:uid(),date:key(new Date(T.start)),start:T.start,ms:T.acc,mode:T.mode,sub:T.sub,met:T.met,topic:T.topic,goals:T.goals,pauses:T.pauses,q,ok});
+  T={...blank(),mode:T.mode,sub:T.sub,met:T.met};saveT()})}
+function newItem(k){ask(k==='subjects'?'Nova matéria':'Novo método','<input id="nv" maxlength="60">','Adicionar',()=>{const v=$('#nv').value.trim();if(!v)return'Escreva um nome.';if(!cfg[k].includes(v))cfg[k].push(v);T[k==='subjects'?'sub':'met']=v;saveCfg();saveT()})}
+function rename(k,i){const old=cfg[k][i],f=k==='subjects'?'sub':'met';ask('Renomear',`<input id="nv" maxlength="60" value="${esc(old)}">`,'Salvar',()=>{const v=$('#nv').value.trim();if(!v)return'Escreva um nome.';cfg[k][i]=v;saveCfg();real().filter(s=>s[f]===old).forEach(s=>putS({...s,[f]:v}));if(T[f]===old){T[f]=v;saveT()}})}
+async function exportB(){const data=JSON.stringify({app:'foco-medicina',v:1,cfg,sessions:real()}),filename='foco-medicina-'+key(new Date())+'.json';
+ try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=filename;a.click()}catch(e){warn('O backup não foi salvo. Tente de novo.')}}
+async function importB(f){try{const b=JSON.parse(await f.text());if(b.app!=='foco-medicina'||!Array.isArray(b.sessions))throw 0;
+ const good=b.sessions.filter(s=>/^[\w-]+$/.test(s.id)&&/^\d{4}-\d\d-\d\d$/.test(s.date)&&s.ms>0);
+ ask('Importar backup',`<p>${good.length} sessões serão somadas às atuais, sem duplicar.</p>`,'Importar',()=>{const g={};good.forEach(s=>{const m='m'+s.date.slice(0,7);(g[m]??={})[s.id]=s});for(const m in g){months[m]={...months[m],...g[m]};save(m,{s:g[m]},true)}for(const k in DEF)if(typeof b.cfg?.[k]===typeof DEF[k]&&Array.isArray(b.cfg[k])===Array.isArray(DEF[k]))cfg[k]=b.cfg[k];saveCfg()})}catch(e){warn('Esse arquivo não é um backup válido deste app.')}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const{a,v}=b.dataset,i=+b.dataset.i;
+ if(a==='close')return dlg.close();
+ if(a==='signin'||a==='signup'||a==='reset')return auth(a);
+ if(a==='logout')return firebase.auth().signOut().then(()=>location.reload());
+ if(a==='ok'){const err=onOk();if(err){$('#err').textContent=err;return}dlg.close();return render()}
+ if(a==='start')return start();if(a==='pause')return pause();if(a==='resume')return resume();if(a==='finish')return finish();if(a==='new')return newItem(v);if(a==='ren')return rename(v,i);if(a==='export')return exportB();if(a==='import')return $('#file').click();
+ if(a==='discard'){if(b.dataset.sure){T={...blank(),mode:T.mode};saveT();dlg.close();return render()}b.dataset.sure=1;b.textContent='Toque de novo para descartar';return}
+ if(a==='tab'){tab=v;scrollTo(0,0)}if(a==='period')period=v;if(a==='sel')sel=v;
+ if(a==='month'){calM=new Date(calM.getFullYear(),calM.getMonth()+ +v,1);sel=key(calM)}
+ if(a==='mode'){T.mode=v;T.phase='focus';saveT()}
+ if(a==='addg'){const t=$('#ng').value.trim();if(!t)return;T.goals.push({t,d:false});$('#ng').value='';saveT();$('#goals').innerHTML=goals();return}
+ if(a==='up'||a==='down'||a==='rm'){const G=T.goals,j=a==='up'?i-1:i+1;if(a==='rm')G.splice(i,1);else if(G[j])[G[i],G[j]]=[G[j],G[i]];saveT();$('#goals').innerHTML=goals();return}
+ if(a==='theme'){cfg.theme=v;saveCfg()}if(a==='nodemo'){cfg.demo=false;saveCfg()}
+ if(a==='rml')return ask('Excluir item?',`<p>${esc(cfg[v][i])} sai da lista. O histórico continua.</p>`,'Excluir',()=>{cfg[v].splice(i,1);saveCfg()});
+ if(a==='del'){const s=real().find(s=>s.id===v);return ask('Excluir sessão?','<p>Não dá para desfazer.</p>','Excluir',()=>delS(s))}
+ if(a==='wipe')return ask('Apagar todas as sessões?','<p>Exporte um backup antes. Não dá para desfazer.</p>','Apagar tudo',()=>{for(const m in months){months[m]={};save(m,{s:{}})}cfg.demo=false;saveCfg()});
+ render()});
+document.addEventListener('input',e=>{const x=e.target;if(x.id==='why'){T.why=x.value;$('#res').disabled=!x.value.trim();saveTsoon()}else if(x.dataset.f){T[x.dataset.f]=x.value;saveTsoon()}});
+document.addEventListener('change',e=>{const x=e.target;if(x.dataset.g){T.goals[x.dataset.g].d=x.checked;saveT();$('#goals').innerHTML=goals()}if(x.dataset.c){cfg[x.dataset.c]=Math.min(1440,Math.max(1,Math.round(+x.value)||DEF[x.dataset.c]));saveCfg();render()}if(x.id==='file'&&x.files[0])importB(x.files[0])});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ng'){e.preventDefault();$('[data-a=addg]').click()}if(e.key==='Enter'&&e.target.id==='nv'){e.preventDefault();$('[data-a=ok]').click()}});
+function local(){mode='local';try{const d=JSON.parse(localStorage.fm||'{}');cfg={...DEF,...d.cfg};months=d.months||{};T={...blank(),...d.T}}catch(e){}ready=true;render()}
+function loginScreen(){$('#nav').innerHTML='';$('#app').innerHTML=`<h1>Foco Medicina</h1><div class="c"><input id="em" type="email" placeholder="E-mail" autocomplete="email"><div class="r"><input id="pw" type="password" placeholder="Senha (6 ou mais caracteres)" autocomplete="current-password"></div><p class="no" id="aerr"></p><div class="r"><button class="p g" data-a="signin">Entrar</button><button class="g" data-a="signup">Criar conta</button></div><div class="r"><button data-a="reset">Esqueci a senha</button></div></div>`}
+async function auth(a){const A=firebase.auth(),e=$('#em').value.trim(),p=$('#pw').value;try{if(a==='reset'){await A.sendPasswordResetEmail(e);$('#aerr').textContent='Se houver conta com esse e-mail, o link foi enviado.'}else if(a==='signup')await A.createUserWithEmailAndPassword(e,p);else await A.signInWithEmailAndPassword(e,p)}catch(x){$('#aerr').textContent='Não foi possível concluir. Confira e-mail, senha e internet ('+x.code+').'}}
+function listen(u){mode='cloud';col=firebase.firestore().collection('users/'+u.uid+'/data');
+ col.onSnapshot({includeMetadataChanges:true},q=>{if(!ready&&q.empty&&q.metadata.fromCache)return;let changed=!ready;
+  for(const d of q.docs){if(d.metadata.hasPendingWrites)continue;const x=JSON.parse(JSON.stringify(d.data()));
+   if(d.id==='config'){const n={...DEF,...x};if(JSON.stringify(n)!==JSON.stringify(cfg)&&!q.metadata.hasPendingWrites){cfg=n;changed=true}}
+   else if(d.id==='active'){if(x.u>T.u){T={...blank(),...x};changed=true}}
+   else if(!q.metadata.hasPendingWrites){const s=Object.fromEntries(Object.entries(x.s||{}).filter(([,v])=>v));if(JSON.stringify(s)!==JSON.stringify(months[d.id]||{})){months[d.id]=s;changed=true}}}
+  ready=true;const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);if(changed&&!typing&&!dlg.open)render()},
+ e=>warn('A sincronização parou ('+e.code+'). Confira as regras do banco e recarregue.'))}
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
+const C=window.FIREBASE_CONFIG;
+if(!C||!C.apiKey)local();else if(!window.firebase)$('#app').innerHTML='<p>Sem conexão com o serviço de login. Abra uma vez com internet.</p>';else{firebase.initializeApp(C);firebase.firestore().enablePersistence({synchronizeTabs:true}).catch(()=>{});firebase.auth().onAuthStateChanged(u=>u?listen(u):loginScreen())}
+</script></body></html>
